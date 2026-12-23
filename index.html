@@ -31,7 +31,7 @@ main{display:grid;gap:36px;max-width:1160px;margin:auto;padding:20px 16px 48px}
 <style>
 #make{display:grid;gap:12px;align-content:start}
 .top{display:flex;align-items:center;justify-content:space-between;gap:16px}.top input{max-width:150px}
-#pad{touch-action:none;cursor:crosshair}
+#pad{touch-action:none;cursor:crosshair}#pad.moving{cursor:move}#move[aria-pressed=true]{background:var(--hot);color:var(--hotink)}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>span{flex:1}
 .dot{width:44px;padding:0;background:none;display:grid;place-items:center}
 .dot i{width:28px;height:28px;border-radius:50%;background:var(--c)}.dot.sq i{border-radius:8px;border:2px solid #ffffff66}
@@ -44,7 +44,7 @@ main{display:grid;gap:36px;max-width:1160px;margin:auto;padding:20px 16px 48px}
 <div class="top"><h1>粉笔小板</h1><input id="nick" maxlength="12" placeholder="你的名字" aria-label="你的名字"></div>
 <canvas id="pad" role="img" aria-label="画板，用手指或鼠标画画"></canvas>
 <div class="row" id="chalks" role="group" aria-label="粉笔颜色"></div>
-<div class="row"><button id="size">粗细：中</button><button id="undo">撤销</button><button id="clear">清空</button></div>
+<div class="row"><button id="size">粗细：中</button><button id="undo">撤销</button><button id="clear">清空</button><button id="move" aria-pressed="false" hidden>移动文字</button></div>
 <div class="row" id="grounds" role="group" aria-label="板子颜色"></div>
 <div class="send"><input id="words" maxlength="60" placeholder="也可以打字留言" aria-label="留言文字"><button id="send">发送</button></div>
 <p id="msg" role="status"></p>
@@ -66,7 +66,7 @@ const $=i=>document.getElementById(i),
 CH=[['白','#fff8ef'],['黄','#ffe27a'],['粉','#ff9fc0'],['蓝','#8fd8ff'],['绿','#a9efa0'],['橙','#ffb074']],
 GR=[['墨绿','#1f4d43'],['夜蓝','#20325f'],['酒红','#7a2440'],['炭黑','#26242b']],
 SZ=[['细',10],['中',20],['粗',38]],MAX=6000;
-let st={s:[],t:'',g:0},col=0,sz=1,cur=null,db=null,me=null,notes=[],seen=null,busy=false;
+let st={s:[],t:'',g:0,x:500,y:500},moving=false,box=[0,0],col=0,sz=1,cur=null,db=null,me=null,notes=[],seen=null,busy=false;
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
 const say=t=>$('msg').textContent=t;
 
@@ -78,45 +78,53 @@ function seg(c,k,q,i,r){
   for(let j=1;j<=n;j++){const X=a+(x-a)*j/n,Y=b+(y-b)*j/n;
     for(let m=0;m<w*.8;m++){const h=r()*6.283,l=Math.sqrt(r())*w/2;c.globalAlpha=.35+r()*.6;c.fillRect((X+Math.cos(h)*l)*k,(Y+Math.sin(h)*l)*k,e,e)}}
   c.globalAlpha=1}
-function paint(cv,n){
+const keepIn=(v,half)=>half>485?500:Math.max(half+15,Math.min(985-half,v));
+function paint(cv,n,quick){
   const px=Math.round((cv.clientWidth||300)*Math.min(2,devicePixelRatio||1));cv.width=cv.height=px;
   const c=cv.getContext('2d'),k=px/1000;c.fillStyle=GR[n.g]?.[1]||GR[0][1];c.fillRect(0,0,px,px);
   if(n.t){const L=[...n.t],f=L.length>32?96:L.length>12?124:170;c.font=`${f*k}px "Long Cang","Noto Sans SC",cursive`;c.fillStyle=CH[0][1];c.textAlign='center';c.textBaseline='middle';
     const o=[];let l='';for(const h of L){if(l&&c.measureText(l+h).width>860*k){o.push(l);l=''}l+=h}o.push(l);
-    o.forEach((v,i)=>c.fillText(v,500*k,(500+(i-(o.length-1)/2)*f*1.1)*k))}
+    const hw=Math.max(...o.map(v=>c.measureText(v).width))/k/2,hh=o.length*f*1.1/2,X=keepIn(n.x??500,hw),Y=keepIn(n.y??500,hh);if(n===st)box=[hw,hh];
+    o.forEach((v,i)=>c.fillText(v,X*k,(Y+(i-(o.length-1)/2)*f*1.1)*k))}
+  if(quick){c.lineCap=c.lineJoin='round';for(const q of n.s){c.strokeStyle=CH[q.c]?.[1]||CH[0][1];c.lineWidth=(SZ[q.w]?.[1]||20)*k;c.beginPath();c.moveTo(q.p[0]*k,q.p[1]*k);for(let j=0;j<q.p.length;j+=2)c.lineTo(q.p[j]*k,q.p[j+1]*k);c.stroke()}return}
   n.s.forEach((q,i)=>{const r=rng(i+7);for(let j=0;j<q.p.length;j+=2)seg(c,k,q,j,r)})}
 const draw=()=>{paint($('pad'),st);tools()};
 const count=()=>st.s.reduce((a,q)=>a+q.p.length/2,0);
-const tools=()=>{const e=!st.s.length&&!st.t;$('undo').disabled=!st.s.length;$('clear').disabled=e;$('send').disabled=e||!db||busy};
+const tools=()=>{const e=!st.s.length&&!st.t;$('undo').disabled=!st.s.length;$('clear').disabled=e;$('send').disabled=e||!db||busy;$('move').hidden=!st.t;if(!st.t&&moving)setMove(false)};
+const setMove=v=>{moving=v;$('move').setAttribute('aria-pressed',v);$('move').textContent=v?'移好了':'移动文字';pad.classList.toggle('moving',v);if(v)say('在板上拖动，把文字放到想要的位置')};
 
 // Drawing
 const pad=$('pad');
 const at=e=>{const b=pad.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top].map(v=>Math.max(0,Math.min(1000,Math.round(v/b.width*1000))))};
-pad.addEventListener('pointerdown',e=>{if(cur||e.button)return;if(count()>MAX){say('这块板画满了，先发送或撤销几笔');return}
+pad.addEventListener('pointerdown',e=>{if(cur||e.button)return;if(moving){pad.setPointerCapture(e.pointerId);const[x,y]=at(e);cur={id:e.pointerId,mv:[keepIn(st.x,box[0])-x,keepIn(st.y,box[1])-y]};return}
+  if(count()>MAX){say('这块板画满了，先发送或撤销几笔');return}
   pad.setPointerCapture(e.pointerId);cur={id:e.pointerId,q:{c:col,w:sz,p:at(e)},r:rng(st.s.length+7)};st.s.push(cur.q);seg(pad.getContext('2d'),pad.width/1000,cur.q,0,cur.r);tools()});
-pad.addEventListener('pointermove',e=>{if(!cur||e.pointerId!==cur.id)return;const p=cur.q.p,[x,y]=at(e);
+pad.addEventListener('pointermove',e=>{if(!cur||e.pointerId!==cur.id)return;
+  if(cur.mv){const[x,y]=at(e);st.x=Math.round(keepIn(x+cur.mv[0],box[0]));st.y=Math.round(keepIn(y+cur.mv[1],box[1]));cancelAnimationFrame(cur.f);cur.f=requestAnimationFrame(()=>{if(cur?.mv)paint(pad,st,true)});return}
+  const p=cur.q.p,[x,y]=at(e);
   if(Math.hypot(x-p.at(-2),y-p.at(-1))<6||count()>MAX+200)return;p.push(x,y);seg(pad.getContext('2d'),pad.width/1000,cur.q,p.length-2,cur.r)});
-for(const n of['pointerup','pointercancel'])pad.addEventListener(n,()=>cur=null);
+for(const n of['pointerup','pointercancel'])pad.addEventListener(n,()=>{const m=cur?.mv;cur=null;if(m)draw()});
+$('move').onclick=()=>setMove(!moving);
 const picks=(id,a,get,set,k)=>{$(id).innerHTML=a.map((v,i)=>`<button class="dot ${k}" style="--c:${v[1]}" aria-label="${v[0]}" data-i="${i}"><i></i></button>`).join('');
   const m=()=>[...$(id).children].forEach((b,i)=>b.setAttribute('aria-pressed',i===get()));$(id).onclick=e=>{const b=e.target.closest('button');if(b){set(+b.dataset.i);m()}};m();return m};
 picks('chalks',CH,()=>col,i=>col=i,'');const markG=picks('grounds',GR,()=>st.g,i=>{st.g=i;draw()},'sq');
 $('size').onclick=()=>{sz=(sz+1)%3;$('size').textContent='粗细：'+SZ[sz][0]};
 $('undo').onclick=()=>{st.s.pop();draw()};
-const reset=()=>{st={s:[],t:'',g:st.g};$('words').value='';draw()};$('clear').onclick=reset;
+const reset=()=>{st={s:[],t:'',g:st.g,x:500,y:500};$('words').value='';draw()};$('clear').onclick=reset;
 $('words').oninput=e=>{st.t=e.target.value;draw()};
 $('nick').value=store.get('nick')||'';$('nick').oninput=e=>store.set('nick',e.target.value.trim());
 
 $('send').onclick=async()=>{
   const name=$('nick').value.trim();if(!name){say('先写上你的名字，朋友才知道是谁');$('nick').focus();return}
   busy=true;tools();say('发送中…');const sent=st;
-  try{await db.doc('notes/'+Date.now().toString(36)+Math.random().toString(36).slice(2,8)).set({by:me||'',name,t:sent.t,g:sent.g,s:JSON.stringify(sent.s),at:Date.now(),likes:{}});
+  try{await db.doc('notes/'+Date.now().toString(36)+Math.random().toString(36).slice(2,8)).set({by:me||'',name,t:sent.t,g:sent.g,s:JSON.stringify(sent.t&&(sent.x!==500||sent.y!==500)?[...sent.s,{x:sent.x,y:sent.y}]:sent.s),at:Date.now(),likes:{}});
     if(st===sent)reset();say('已发送')}
   catch{say('没有发出去，画还留着。如果一直失败，请检查网络和数据库规则')}
   busy=false;tools()};
 
 // Notes
 const when=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
-const parse=d=>{let s=[];try{s=JSON.parse(d.s).filter(q=>Array.isArray(q.p))}catch{}return{s,t:String(d.t||''),g:d.g|0}};
+const parse=d=>{let s=[],x=500,y=500;try{const a=JSON.parse(d.s),o=a.find(q=>!q.p&&Number.isFinite(q.x)&&Number.isFinite(q.y));s=a.filter(q=>Array.isArray(q.p));if(o)({x,y}=o)}catch{}return{s,x,y,t:String(d.t||''),g:d.g|0}};
 const cards=new Map();
 function card(id){
   const a=document.createElement('article');a.innerHTML='<canvas role="img"></canvas><div class="meta"><b></b><time></time></div><div class="acts"><button>喜欢</button><button>接着画</button><button>删除</button></div>';
