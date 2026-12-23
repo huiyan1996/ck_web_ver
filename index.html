@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-Hans"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>粉笔小板</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-title" content="粉笔小板">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Long+Cang&family=Noto+Sans+SC:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#3a1830;--ink:#fff4ec;--soft:#e2bfcf;--field:#4e2442;--hot:#ffd166;--hotink:#33122a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font:400 40px/1.05 "Long Cang","Noto Sans SC",cursive;margin:0}h2{font-size:32px}p{margin:0}
+button,input{font:inherit;color:inherit;border:0;border-radius:12px;min-height:44px}
+button{background:var(--field);padding:0 14px;cursor:pointer}button:disabled{opacity:.45;cursor:default}
+input{background:var(--field);padding:0 14px;width:100%}input::placeholder{color:var(--soft)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}[hidden]{display:none!important}
+canvas{display:block;width:100%;aspect-ratio:1;border-radius:22px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+main{display:grid;gap:36px;max-width:1160px;margin:auto;padding:20px 16px 48px}
+@media(min-width:860px){main{grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:48px;padding-top:32px}}
+</style></head><body>
+<style>
+#setup{max-width:520px;margin:auto;padding:48px 16px;display:grid;gap:16px}
+#setup button,#invite{background:var(--hot);color:var(--hotink);font-weight:600}
+#link{user-select:all;overflow-wrap:anywhere;font-size:14px;background:var(--field);padding:12px 14px;border-radius:12px}
+</style>
+<form id="setup" hidden><h1>开一块新板子</h1><p>贴上你的 Firebase 数据库地址。朋友不用做这一步，打开你的邀请链接就行。</p>
+<input id="dburl" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://….firebasedatabase.app" aria-label="数据库地址"><button>开始</button><p id="seterr" role="alert"></p></form>
+<main hidden>
+<style>
+#make{display:grid;gap:12px;align-content:start}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px}.top input{max-width:150px}
+#pad{touch-action:none;cursor:crosshair}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>span{flex:1}
+.dot{width:44px;padding:0;background:none;display:grid;place-items:center}
+.dot i{width:28px;height:28px;border-radius:50%;background:var(--c)}.dot.sq i{border-radius:8px;border:2px solid #ffffff66}
+.dot[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--ink)}
+.send{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+#send{background:var(--hot);color:var(--hotink);font-weight:600;padding:0 24px}
+#msg{min-height:1.55em;color:var(--soft)}
+</style>
+<section id="make">
+<div class="top"><h1>粉笔小板</h1><input id="nick" maxlength="12" placeholder="你的名字" aria-label="你的名字"></div>
+<canvas id="pad" role="img" aria-label="画板，用手指或鼠标画画"></canvas>
+<div class="row" id="chalks" role="group" aria-label="粉笔颜色"></div>
+<div class="row"><button id="size">粗细：中</button><button id="undo">撤销</button><button id="clear">清空</button></div>
+<div class="row" id="grounds" role="group" aria-label="板子颜色"></div>
+<div class="send"><input id="words" maxlength="60" placeholder="也可以打字留言" aria-label="留言文字"><button id="send">发送</button></div>
+<p id="msg" role="status"></p>
+</section>
+<style>
+#wall{display:grid;gap:16px;align-content:start}
+#notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 14px}
+#notes article:first-child{grid-column:1/-1}
+.meta{display:flex;justify-content:space-between;gap:8px;padding:8px 2px 4px;font-size:14px;color:var(--soft)}
+.meta b{color:var(--ink);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.meta time{white-space:nowrap}
+.acts{display:flex;gap:6px;flex-wrap:wrap}.acts button{font-size:14px;padding:0 12px}
+.acts [aria-pressed=true]{background:var(--hot);color:var(--hotink)}
+#empty{padding:40px 24px;border-radius:22px;background:var(--field);color:var(--soft)}
+</style>
+<section id="wall"><div class="top"><h2>收到和发出的</h2><button id="invite">邀请朋友</button></div><div id="inv" hidden><p id="link"></p><p>有这个链接的人都能看、能写，只发给朋友。</p><p>Widget 用的板子代码：</p><p id="code" style="user-select:all;overflow-wrap:anywhere"></p></div><p id="empty">正在打开…</p><div id="notes"></div></section>
+</main>
+<script>{
+const $=i=>document.getElementById(i),
+CH=[['白','#fff8ef'],['黄','#ffe27a'],['粉','#ff9fc0'],['蓝','#8fd8ff'],['绿','#a9efa0'],['橙','#ffb074']],
+GR=[['墨绿','#1f4d43'],['夜蓝','#20325f'],['酒红','#7a2440'],['炭黑','#26242b']],
+SZ=[['细',10],['中',20],['粗',38]],MAX=6000;
+let st={s:[],t:'',g:0},col=0,sz=1,cur=null,db=null,me=null,notes=[],seen=null,busy=false;
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+const say=t=>$('msg').textContent=t;
+
+// Chalk: seeded specks along the line, so each redraw looks the same
+const rng=n=>()=>{n=n+0x6D2B79F5|0;let t=Math.imul(n^n>>>15,1|n);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+function seg(c,k,q,i,r){
+  const p=q.p,x=p[i],y=p[i+1],a=i?p[i-2]:x,b=i?p[i-1]:y,w=SZ[q.w]?.[1]||20,d=Math.hypot(x-a,y-b),n=Math.max(1,Math.ceil(d/4));
+  c.fillStyle=CH[q.c]?.[1]||CH[0][1];const e=Math.max(1,5*k);
+  for(let j=1;j<=n;j++){const X=a+(x-a)*j/n,Y=b+(y-b)*j/n;
+    for(let m=0;m<w*.8;m++){const h=r()*6.283,l=Math.sqrt(r())*w/2;c.globalAlpha=.35+r()*.6;c.fillRect((X+Math.cos(h)*l)*k,(Y+Math.sin(h)*l)*k,e,e)}}
+  c.globalAlpha=1}
+function paint(cv,n){
+  const px=Math.round((cv.clientWidth||300)*Math.min(2,devicePixelRatio||1));cv.width=cv.height=px;
+  const c=cv.getContext('2d'),k=px/1000;c.fillStyle=GR[n.g]?.[1]||GR[0][1];c.fillRect(0,0,px,px);
+  if(n.t){const L=[...n.t],f=L.length>32?96:L.length>12?124:170;c.font=`${f*k}px "Long Cang","Noto Sans SC",cursive`;c.fillStyle=CH[0][1];c.textAlign='center';c.textBaseline='middle';
+    const o=[];let l='';for(const h of L){if(l&&c.measureText(l+h).width>860*k){o.push(l);l=''}l+=h}o.push(l);
+    o.forEach((v,i)=>c.fillText(v,500*k,(500+(i-(o.length-1)/2)*f*1.1)*k))}
+  n.s.forEach((q,i)=>{const r=rng(i+7);for(let j=0;j<q.p.length;j+=2)seg(c,k,q,j,r)})}
+const draw=()=>{paint($('pad'),st);tools()};
+const count=()=>st.s.reduce((a,q)=>a+q.p.length/2,0);
+const tools=()=>{const e=!st.s.length&&!st.t;$('undo').disabled=!st.s.length;$('clear').disabled=e;$('send').disabled=e||!db||busy};
+
+// Drawing
+const pad=$('pad');
+const at=e=>{const b=pad.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top].map(v=>Math.max(0,Math.min(1000,Math.round(v/b.width*1000))))};
+pad.addEventListener('pointerdown',e=>{if(cur||e.button)return;if(count()>MAX){say('这块板画满了，先发送或撤销几笔');return}
+  pad.setPointerCapture(e.pointerId);cur={id:e.pointerId,q:{c:col,w:sz,p:at(e)},r:rng(st.s.length+7)};st.s.push(cur.q);seg(pad.getContext('2d'),pad.width/1000,cur.q,0,cur.r);tools()});
+pad.addEventListener('pointermove',e=>{if(!cur||e.pointerId!==cur.id)return;const p=cur.q.p,[x,y]=at(e);
+  if(Math.hypot(x-p.at(-2),y-p.at(-1))<6||count()>MAX+200)return;p.push(x,y);seg(pad.getContext('2d'),pad.width/1000,cur.q,p.length-2,cur.r)});
+for(const n of['pointerup','pointercancel'])pad.addEventListener(n,()=>cur=null);
+const picks=(id,a,get,set,k)=>{$(id).innerHTML=a.map((v,i)=>`<button class="dot ${k}" style="--c:${v[1]}" aria-label="${v[0]}" data-i="${i}"><i></i></button>`).join('');
+  const m=()=>[...$(id).children].forEach((b,i)=>b.setAttribute('aria-pressed',i===get()));$(id).onclick=e=>{const b=e.target.closest('button');if(b){set(+b.dataset.i);m()}};m();return m};
+picks('chalks',CH,()=>col,i=>col=i,'');const markG=picks('grounds',GR,()=>st.g,i=>{st.g=i;draw()},'sq');
+$('size').onclick=()=>{sz=(sz+1)%3;$('size').textContent='粗细：'+SZ[sz][0]};
+$('undo').onclick=()=>{st.s.pop();draw()};
+const reset=()=>{st={s:[],t:'',g:st.g};$('words').value='';draw()};$('clear').onclick=reset;
+$('words').oninput=e=>{st.t=e.target.value;draw()};
+$('nick').value=store.get('nick')||'';$('nick').oninput=e=>store.set('nick',e.target.value.trim());
+
+$('send').onclick=async()=>{
+  const name=$('nick').value.trim();if(!name){say('先写上你的名字，朋友才知道是谁');$('nick').focus();return}
+  busy=true;tools();say('发送中…');const sent=st;
+  try{await db.doc('notes/'+Date.now().toString(36)+Math.random().toString(36).slice(2,8)).set({by:me||'',name,t:sent.t,g:sent.g,s:JSON.stringify(sent.s),at:Date.now(),likes:{}});
+    if(st===sent)reset();say('已发送')}
+  catch{say('没有发出去，画还留着。如果一直失败，请检查网络和数据库规则')}
+  busy=false;tools()};
+
+// Notes
+const when=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+const parse=d=>{let s=[];try{s=JSON.parse(d.s).filter(q=>Array.isArray(q.p))}catch{}return{s,t:String(d.t||''),g:d.g|0}};
+const cards=new Map();
+function card(id){
+  const a=document.createElement('article');a.innerHTML='<canvas role="img"></canvas><div class="meta"><b></b><time></time></div><div class="acts"><button>喜欢</button><button>接着画</button><button>删除</button></div>';
+  const[like,go,del]=a.querySelectorAll('button'),o={a,like,del,w:0};
+  like.onclick=async()=>{const l={...o.d.likes},k=me||'x';if(l[k])delete l[k];else l[k]=true;try{await db.doc('notes/'+id).update({likes:l})}catch{say('没有保存成功，请再试一次')}};
+  go.onclick=()=>{if((st.s.length||st.t)&&!go.sure){go.sure=1;go.textContent='换掉现在的画？';setTimeout(()=>{go.sure=0;go.textContent='接着画'},3000);return}
+    st=parse(o.d);$('words').value=st.t;markG();draw();$('make').scrollIntoView({block:'start'});say('在这张上继续画，发送后会成为新的一张')};
+  del.onclick=async()=>{if(!del.sure){del.sure=1;del.textContent='确定删除？';setTimeout(()=>{del.sure=0;del.textContent='删除'},3000);return}try{await db.doc('notes/'+id).delete()}catch{say('没有删除成功')}};
+  cards.set(id,o);return o}
+function show(){
+  const ids=new Set(notes.map(n=>n.id));for(const[id,o]of cards)if(!ids.has(id)){o.a.remove();cards.delete(id)}
+  notes.forEach((n,i)=>{const o=cards.get(n.id)||card(n.id);o.d=n.d;if($('notes').children[i]!==o.a)$('notes').insertBefore(o.a,$('notes').children[i]||null);
+    const mine=!!me&&n.d.by===me,l=n.d.likes||{},c=Object.keys(l).length;
+    o.a.querySelector('b').textContent=mine?'我':String(n.d.name||'朋友');o.a.querySelector('time').textContent=when(n.d.at);
+    o.like.textContent=c?'喜欢 '+c:'喜欢';o.like.setAttribute('aria-pressed',!!l[me||'x']);o.del.hidden=!mine;
+    const cv=o.a.querySelector('canvas');cv.setAttribute('aria-label',(n.d.name||'朋友')+'的留言'+(n.d.t?'：'+n.d.t:''));
+    if(cv.clientWidth!==o.w){o.w=cv.clientWidth;paint(cv,parse(n.d))}});
+  $('empty').hidden=!!notes.length}
+function arrived(q){
+  notes=q.docs.map(d=>({id:d.id,d:d.data()}));
+  if(!notes.length)$('empty').textContent='还没有留言。画第一张，发给朋友吧。';
+  if(seen){const f=notes.find(n=>!seen.has(n.id)&&n.d.by!==me);if(f)say((f.d.name||'朋友')+'发来了一张新的')}
+  if(!q.metadata?.fromCache||notes.length)seen=new Set(notes.map(n=>n.id));show()}
+// The board: a Firebase Realtime Database path that only people with the link know
+const host=v=>{try{const x=new URL(/^https?:/.test(v)?v:'https://'+v).host.toLowerCase();return/^[a-z0-9.-]+\.(firebaseio\.com|firebasedatabase\.app)$/.test(x)?x:''}catch{return''}};
+const room=v=>/^[a-z0-9]{24}$/.test(v||'')?v:'';
+const hash=()=>{const q=new URLSearchParams(location.hash.slice(1));return[host(q.get('d')||''),room(q.get('r'))]};
+const LIST='?orderBy=%22$key%22&limitToLast=24';
+function open(d,r){
+  const base=`https://${d}/boards/${r}/`,call=async(p,method='GET',body)=>{const x=await fetch(base+p,{method,body:body&&JSON.stringify(body)});if(!x.ok)throw Error(x.status);return x.json()};
+  const load=async()=>{const o=await call('notes.json'+LIST)||{};arrived({metadata:{},docs:Object.keys(o).sort().reverse().map(id=>({id,data:()=>o[id]}))})};
+  db={doc:p=>({set:async v=>{await call(p+'.json','PUT',v);load().catch(()=>{})},update:async v=>{await call(p+'.json','PATCH',v);load().catch(()=>{})},delete:async()=>{await call(p+'.json','DELETE');load().catch(()=>{})}})};
+  const fail=()=>{if(!notes.length)$('empty').textContent='读不到留言。请检查网络，或数据库规则有没有发布。'};
+  let tm;const soon=()=>{clearTimeout(tm);tm=setTimeout(()=>load().catch(fail),150)};
+  const es=new EventSource(base+'notes.json'+LIST);es.addEventListener('put',soon);es.addEventListener('patch',soon);
+  addEventListener('visibilitychange',()=>{if(!document.hidden)soon()});soon()}
+function connect(){
+  me=store.get('me');if(!me){me='u'+Math.random().toString(36).slice(2,14);store.set('me',me)}
+  let[d,r]=hash();if(!d||!r)[d,r]=(store.get('board')||' ').split(' ');
+  if(!host(d||'')||!room(r)){$('setup').hidden=false;return}
+  store.set('board',d+' '+r);const l=`d=${d}&r=${r}`;if(location.hash.slice(1)!==l)history.replaceState(null,'','#'+l);
+  document.querySelector('main').hidden=false;$('link').textContent=location.href;$('code').textContent=r;open(d,r)}
+$('setup').onsubmit=e=>{e.preventDefault();const d=host($('dburl').value.trim());if(!d){$('seterr').textContent='这个地址不对。它应该以 firebasedatabase.app 或 firebaseio.com 结尾。';return}
+  const r=[...crypto.getRandomValues(new Uint8Array(24))].map(v=>(v%36).toString(36)).join('');store.set('board',d+' '+r);$('setup').hidden=true;connect();draw()};
+$('invite').onclick=async()=>{$('inv').hidden=false;try{await navigator.clipboard.writeText($('link').textContent);say('邀请链接已复制');$('invite').textContent='已复制'}catch{$('invite').textContent='长按下面的链接复制'}setTimeout(()=>$('invite').textContent='邀请朋友',2500)};
+addEventListener('hashchange',()=>location.reload());
+
+connect();draw();
+let W=innerWidth;addEventListener('resize',()=>{if(innerWidth!==W){W=innerWidth;draw();show()}});
+document.fonts?.load('40px "Long Cang"','粉笔小板').then(()=>{draw();cards.forEach(o=>o.w=0);show()});
+document.fonts?.addEventListener('loadingdone',()=>{if(!cur)draw();cards.forEach(o=>o.w=0);show()});
+}</script></body></html>
